@@ -1238,7 +1238,24 @@ loadEventsFromSheet();
 // The sheet must be shared as "Anyone with the link – Viewer".
 // ─────────────────────────────────────────────────────────────
 const DIRECTORY_SHEET_ID = '1SaLoQdMIfV1oK9DPqK8gVu7zuZ0qGHhDhihLnFNBHmc';
-const DIRECTORY_CSV_URL = `https://docs.google.com/spreadsheets/d/${DIRECTORY_SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=Directory`;
+// The first address returns every row. The second is a spare, but it skips
+// any rows hidden by a filter in the sheet, so it is only used if the first fails.
+const DIRECTORY_CSV_URLS = [
+  `https://docs.google.com/spreadsheets/d/${DIRECTORY_SHEET_ID}/export?format=csv&gid=1382157524`,
+  `https://docs.google.com/spreadsheets/d/${DIRECTORY_SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=Directory`
+];
+
+async function fetchDirectoryCSV() {
+  let lastError;
+  for (const url of DIRECTORY_CSV_URLS) {
+    try {
+      const res = await fetch(url, { credentials: 'omit' });
+      if (!res.ok) throw new Error('Sheet fetch failed: ' + res.status);
+      return await res.text();
+    } catch (err) { lastError = err; }
+  }
+  throw lastError;
+}
 
 function escapeAttr(str) {
   return escapeHTML(str).replace(/"/g, '&quot;');
@@ -1262,9 +1279,7 @@ function businessCardHTML(b) {
 
 async function loadDirectoryFromSheet() {
   try {
-    const res = await fetch(DIRECTORY_CSV_URL);
-    if (!res.ok) throw new Error('Sheet fetch failed: ' + res.status);
-    const rows = parseCSV(await res.text());
+    const rows = parseCSV(await fetchDirectoryCSV());
     const header = (rows.shift() || []).map(h => h.trim().toLowerCase());
     const col = name => {
       const i = header.indexOf(name);
