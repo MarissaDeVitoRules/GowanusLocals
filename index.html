@@ -1060,7 +1060,24 @@
 // ─────────────────────────────────────────────────────────────
 
 const EVENTS_SHEET_ID = '1P95qcx_ZMoSHMX2ELkwP-6IkypMRszfCkl-YM2Xvc4U';
-const EVENTS_CSV_URL = `https://docs.google.com/spreadsheets/d/${EVENTS_SHEET_ID}/gviz/tq?tqx=out:csv`;
+// The first address returns every row. The second is a spare, but it skips
+// any rows hidden by a filter in the sheet, so it is only used if the first fails.
+const EVENTS_CSV_URLS = [
+  `https://docs.google.com/spreadsheets/d/${EVENTS_SHEET_ID}/export?format=csv&gid=1550379252`,
+  `https://docs.google.com/spreadsheets/d/${EVENTS_SHEET_ID}/gviz/tq?tqx=out:csv`
+];
+
+async function fetchSheetCSV(urls) {
+  let lastError;
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { credentials: 'omit' });
+      if (!res.ok) throw new Error('Sheet fetch failed: ' + res.status);
+      return await res.text();
+    } catch (err) { lastError = err; }
+  }
+  throw lastError;
+}
 
 // No fixed date window - the calendar shows every "Ready to Publish" event
 // from today onward, for as far out as the Sheet has them.
@@ -1115,9 +1132,7 @@ async function loadEventsFromSheet() {
   const calEl = document.getElementById('cal-grid');
 
   try {
-    const res = await fetch(EVENTS_CSV_URL);
-    if (!res.ok) throw new Error('Sheet fetch failed: ' + res.status);
-    const csvText = await res.text();
+    const csvText = await fetchSheetCSV(EVENTS_CSV_URLS);
     const rows = parseCSV(csvText).slice(1); // skip header row
 
     const today = new Date();
@@ -1245,18 +1260,6 @@ const DIRECTORY_CSV_URLS = [
   `https://docs.google.com/spreadsheets/d/${DIRECTORY_SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=Directory`
 ];
 
-async function fetchDirectoryCSV() {
-  let lastError;
-  for (const url of DIRECTORY_CSV_URLS) {
-    try {
-      const res = await fetch(url, { credentials: 'omit' });
-      if (!res.ok) throw new Error('Sheet fetch failed: ' + res.status);
-      return await res.text();
-    } catch (err) { lastError = err; }
-  }
-  throw lastError;
-}
-
 function escapeAttr(str) {
   return escapeHTML(str).replace(/"/g, '&quot;');
 }
@@ -1279,7 +1282,7 @@ function businessCardHTML(b) {
 
 async function loadDirectoryFromSheet() {
   try {
-    const rows = parseCSV(await fetchDirectoryCSV());
+    const rows = parseCSV(await fetchSheetCSV(DIRECTORY_CSV_URLS));
     const header = (rows.shift() || []).map(h => h.trim().toLowerCase());
     const col = name => {
       const i = header.indexOf(name);
