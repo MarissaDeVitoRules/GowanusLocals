@@ -1251,6 +1251,83 @@ async function loadEventsFromSheet() {
 }
 
 loadEventsFromSheet();
+
+// ─────────────────────────────────────────────────────────────
+// GOWANUS LOCALS — DIRECTORY SYNC FROM GOOGLE SHEET
+//
+// Source sheet: "GowanusLocals Directory - Live Site", tab "Directory"
+// Only rows with Ready to Publish = "Y" are shown, in sheet order.
+//
+// BACKUP: the listings typed into the HTML above are the backup copy.
+// Visitors see those if the sheet can't load or looks mostly empty.
+// The sheet must be shared as "Anyone with the link – Viewer".
+// ─────────────────────────────────────────────────────────────
+const DIRECTORY_SHEET_ID = '1SaLoQdMIfV1oK9DPqK8gVu7zuZ0qGHhDhihLnFNBHmc';
+const DIRECTORY_CSV_URL = `https://docs.google.com/spreadsheets/d/${DIRECTORY_SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=Directory`;
+
+function escapeAttr(str) {
+  return escapeHTML(str).replace(/"/g, '&quot;');
+}
+
+// Turns @handles into Instagram links and plain web addresses into links
+function linkifyDescription(text) {
+  const pattern = /(^|[^\w@.\/])(?:@(\w+(?:\.\w+)*)|((?:[a-z0-9-]+\.)+(?:com|org|net|nyc))(?![\w@\/]))/gi;
+  return escapeHTML(text).replace(pattern, (m, before, handle, domain) => handle
+    ? `${before}<a href="https://www.instagram.com/${handle}/" target="_blank" rel="noopener">@${handle}</a>`
+    : `${before}<a href="https://${domain}" target="_blank" rel="noopener">${domain}</a>`);
+}
+
+function businessCardHTML(b) {
+  const safeLink = /^https?:\/\//i.test(b.link) ? b.link : '';
+  const name = safeLink
+    ? `<a href="${escapeAttr(safeLink)}" target="_blank" rel="noopener" class="biz-link">${escapeHTML(b.name)}</a>`
+    : escapeHTML(b.name);
+  return `<div class="biz-card"><p class="biz-name">${name}</p><p class="biz-type">${escapeHTML(b.type)}</p><p class="biz-address">${escapeHTML(b.address)}</p><p class="biz-desc">${linkifyDescription(b.desc)}</p></div>`;
+}
+
+async function loadDirectoryFromSheet() {
+  try {
+    const res = await fetch(DIRECTORY_CSV_URL);
+    if (!res.ok) throw new Error('Sheet fetch failed: ' + res.status);
+    const rows = parseCSV(await res.text());
+    const header = (rows.shift() || []).map(h => h.trim().toLowerCase());
+    const col = name => {
+      const i = header.indexOf(name);
+      if (i === -1) throw new Error('Missing column: ' + name);
+      return i;
+    };
+    const c = { ready: col('ready to publish'), category: col('category'), name: col('business name'), link: col('link'), type: col('type'), address: col('address'), desc: col('description') };
+
+    // Match each category to its section on the page by the section title
+    const groups = {};
+    document.querySelectorAll('.dir-group').forEach(el => {
+      const title = el.querySelector('.dir-group-title').lastChild.textContent.trim().toLowerCase();
+      groups[title] = { el, cards: [] };
+    });
+
+    let count = 0;
+    rows.forEach(r => {
+      const get = key => (r[c[key]] || '').trim();
+      if (get('ready').toUpperCase() !== 'Y' || !get('name')) return;
+      const group = groups[get('category').toLowerCase()];
+      if (!group) { console.warn('Directory: unknown category for', get('name')); return; }
+      group.cards.push(businessCardHTML({ name: get('name'), link: get('link'), type: get('type'), address: get('address'), desc: get('desc') }));
+      count++;
+    });
+
+    // Far fewer listings than the backup means something is wrong: keep the backup
+    if (count < document.querySelectorAll('.dir-group .biz-card').length / 2) throw new Error('Only ' + count + ' listings found');
+
+    Object.values(groups).forEach(g => {
+      g.el.querySelector('.biz-grid').innerHTML = g.cards.join('');
+      g.el.style.display = g.cards.length ? '' : 'none';
+    });
+  } catch (err) {
+    console.log('Gowanus directory sync failed, showing backup listings:', err);
+  }
+}
+
+loadDirectoryFromSheet();
 </script>
 
 </body>
